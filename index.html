@@ -1,0 +1,391 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>作業追蹤系統 - 進階版</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700&display=swap');
+        body { font-family: 'Noto Sans TC', sans-serif; }
+        .status-btn { transition: all 0.2s; }
+    </style>
+</head>
+<body class="bg-gray-50 min-h-screen">
+    <div id="app" class="max-w-5xl mx-auto p-4 sm:p-6">
+        <!-- 導覽列 -->
+        <header class="mb-6 flex flex-col md:flex-row justify-between items-center gap-4">
+            <h1 class="text-2xl font-bold text-gray-800">📚 作業追蹤系統</h1>
+            <div class="flex bg-white shadow-sm rounded-lg p-1">
+                <button onclick="switchTab('setup')" class="px-4 py-2 rounded-md transition" id="tab-setup">系統設定</button>
+                <button onclick="switchTab('daily')" class="px-4 py-2 rounded-md transition" id="tab-daily">每日收件</button>
+                <button onclick="switchTab('stats')" class="px-4 py-2 rounded-md transition" id="tab-stats">統計結果</button>
+            </div>
+        </header>
+
+        <!-- 設定頁面 -->
+        <div id="page-setup" class="bg-white p-6 rounded-xl shadow-sm space-y-6">
+            <h2 class="text-xl font-semibold mb-4 border-b pb-2">1. 學生名單設定</h2>
+            <div class="flex flex-wrap gap-4 items-end">
+                <div>
+                    <label class="block text-sm font-medium text-gray-700 mb-1">班級總人數 (最大號碼)</label>
+                    <input type="number" id="total-students" value="30" min="1" class="border rounded-md px-3 py-2 w-32 focus:ring-2 focus:ring-blue-500 outline-none">
+                </div>
+                <button onclick="generateStudentList()" class="bg-blue-600 text-white px-6 py-2 rounded-md hover:bg-blue-700 transition">生成名單</button>
+            </div>
+            
+            <div class="mt-4">
+                <p class="text-sm text-gray-500 mb-2">請取消勾選「空白號碼」（非在學號碼）：</p>
+                <div id="student-checkbox-grid" class="grid grid-cols-5 sm:grid-cols-10 gap-2"></div>
+            </div>
+        </div>
+
+        <!-- 每日收件頁面 -->
+        <div id="page-daily" class="hidden space-y-4">
+            <div class="bg-white p-6 rounded-xl shadow-sm space-y-4">
+                <div class="flex flex-wrap justify-between items-end gap-4 border-b pb-4">
+                    <div class="flex flex-wrap gap-4 items-end">
+                        <div>
+                            <label class="block text-sm font-medium text-gray-700 mb-1">選擇日期</label>
+                            <input type="date" id="current-date" class="border rounded-md px-3 py-2">
+                        </div>
+                        <div>
+                            <label class="block text-sm font-medium text-gray-700 mb-1">新增作業項目</label>
+                            <div class="flex gap-2">
+                                <input type="text" id="new-task-name" placeholder="例如：國語習作" class="border rounded-md px-3 py-2 w-48">
+                                <button onclick="addTask()" class="bg-indigo-600 text-white px-4 py-2 rounded-md hover:bg-indigo-700">新增</button>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="text-sm text-gray-500 italic">點擊座號切換：已交 &rarr; 缺交 &rarr; 補交 &rarr; 未訂正</div>
+                </div>
+
+                <!-- 作業項目切換頁籤 -->
+                <div id="task-tabs" class="flex flex-wrap gap-2 mb-4"></div>
+
+                <!-- 學生按鈕網格 -->
+                <div id="daily-grid" class="grid grid-cols-2 sm:grid-cols-4 md:grid-cols-5 lg:grid-cols-6 gap-3">
+                    <div class="col-span-full py-12 text-center text-gray-400 border-2 border-dashed rounded-xl">請先新增一個作業項目</div>
+                </div>
+            </div>
+        </div>
+
+        <!-- 統計結果頁面 -->
+        <div id="page-stats" class="hidden bg-white p-6 rounded-xl shadow-sm space-y-6">
+            <div class="flex justify-between items-center">
+                <h2 class="text-xl font-semibold">全期累計統計 (100分制)</h2>
+                <button onclick="exportToCSV()" class="bg-green-600 text-white px-4 py-2 rounded-md hover:bg-green-700 flex items-center gap-2 transition">
+                    匯出 Excel
+                </button>
+            </div>
+
+            <div class="overflow-x-auto border rounded-lg">
+                <table class="w-full text-left border-collapse">
+                    <thead>
+                        <tr class="bg-gray-50 text-gray-600 text-sm">
+                            <th class="p-4 border-b font-bold">座號</th>
+                            <th class="p-4 border-b">當前分數</th>
+                            <th class="p-4 border-b">缺交 (0.5)</th>
+                            <th class="p-4 border-b">補交 (0.1)</th>
+                            <th class="p-4 border-b">未訂正 (0.3)</th>
+                            <th class="p-4 border-b text-center">詳情</th>
+                        </tr>
+                    </thead>
+                    <tbody id="stats-table-body"></tbody>
+                </table>
+            </div>
+        </div>
+
+        <!-- 彈窗: 詳情與家長訊息 -->
+        <div id="modal" class="fixed inset-0 bg-black bg-opacity-50 hidden items-center justify-center p-4 z-50">
+            <div class="bg-white rounded-xl max-w-2xl w-full p-6 relative shadow-2xl">
+                <button onclick="closeModal()" class="absolute top-4 right-4 text-gray-400 hover:text-gray-600 text-3xl">&times;</button>
+                
+                <div class="flex justify-between items-start mb-6 border-b pb-4">
+                    <h3 id="modal-title" class="text-2xl font-bold">學生詳情</h3>
+                    <button id="ai-btn" class="bg-orange-500 text-white px-4 py-2 rounded-lg hover:bg-orange-600 flex items-center gap-2 transition">
+                         📝 產生家長通知
+                    </button>
+                </div>
+
+                <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
+                    <div class="space-y-4">
+                        <h4 class="font-bold text-gray-700 flex items-center gap-2">
+                            <span class="w-2 h-5 bg-blue-500 rounded-full"></span> 異常項目清單
+                        </h4>
+                        <div id="modal-content" class="space-y-2 max-h-[40vh] overflow-y-auto pr-2"></div>
+                    </div>
+                    <div class="space-y-4">
+                        <h4 class="font-bold text-gray-700 flex items-center gap-2">
+                            <span class="w-2 h-5 bg-orange-500 rounded-full"></span> 家長通知訊息
+                        </h4>
+                        <textarea id="ai-message-box" class="w-full h-[40vh] border rounded-lg p-3 text-sm text-gray-700 focus:ring-2 focus:ring-orange-200 outline-none resize-none" readonly placeholder="點擊按鈕生成訊息..."></textarea>
+                        <button onclick="copyMessage()" class="w-full py-2 bg-gray-100 hover:bg-gray-200 rounded-lg text-gray-600 font-medium transition">複製訊息內容</button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // 狀態
+        let students = []; // { id, active }
+        let tasks = {}; // { date: [taskName1, taskName2] }
+        let records = {}; // { "2023-10-01_國習": { studentId: status } }
+        // Status: 0=已交, 1=缺交, 2=補交, 3=未訂正
+        let currentTask = null;
+
+        const SCORING = { 1: 0.5, 2: 0.1, 3: 0.3 };
+
+        // 初始化
+        document.getElementById('current-date').valueAsDate = new Date();
+        document.getElementById('current-date').addEventListener('change', () => { renderTaskTabs(); renderDailyGrid(); });
+
+        function switchTab(tab) {
+            ['setup', 'daily', 'stats'].forEach(p => {
+                document.getElementById(`page-${p}`).classList.add('hidden');
+                document.getElementById(`tab-${p}`).classList.remove('bg-blue-600', 'text-white', 'font-bold', 'shadow-md');
+                document.getElementById(`tab-${p}`).classList.add('text-gray-600');
+            });
+            document.getElementById(`page-${tab}`).classList.remove('hidden');
+            document.getElementById(`tab-${tab}`).classList.add('bg-blue-600', 'text-white', 'font-bold', 'shadow-md');
+            document.getElementById(`tab-${tab}`).classList.remove('text-gray-600');
+            
+            if (tab === 'daily') renderTaskTabs();
+            if (tab === 'stats') renderStats();
+        }
+
+        // --- 設定功能 ---
+        function generateStudentList() {
+            const total = parseInt(document.getElementById('total-students').value) || 0;
+            const grid = document.getElementById('student-checkbox-grid');
+            grid.innerHTML = '';
+            students = [];
+            for (let i = 1; i <= total; i++) {
+                students.push({ id: i, active: true });
+                const label = document.createElement('label');
+                label.className = 'flex items-center gap-1 border p-2 rounded-lg hover:bg-blue-50 cursor-pointer transition';
+                label.innerHTML = `<input type="checkbox" checked onchange="toggleStudent(${i}, this.checked)" class="w-4 h-4 text-blue-600"><span class="text-sm font-bold text-gray-700">${i}</span>`;
+                grid.appendChild(label);
+            }
+            showToast('名單生成完成');
+        }
+        function toggleStudent(id, active) { 
+            const s = students.find(x => x.id === id);
+            if(s) s.active = active; 
+        }
+
+        // --- 每日收件功能 ---
+        function addTask() {
+            const date = document.getElementById('current-date').value;
+            const name = document.getElementById('new-task-name').value.trim();
+            if (!name) return showToast('請輸入作業名稱');
+            if (!tasks[date]) tasks[date] = [];
+            if (tasks[date].includes(name)) return showToast('作業名稱重複');
+            
+            tasks[date].push(name);
+            currentTask = `${date}_${name}`;
+            document.getElementById('new-task-name').value = '';
+            renderTaskTabs();
+            renderDailyGrid();
+        }
+
+        function renderTaskTabs() {
+            const date = document.getElementById('current-date').value;
+            const container = document.getElementById('task-tabs');
+            container.innerHTML = '';
+            const dayTasks = tasks[date] || [];
+            
+            dayTasks.forEach(name => {
+                const key = `${date}_${name}`;
+                const btn = document.createElement('button');
+                const isActive = currentTask === key;
+                btn.className = `px-4 py-1.5 rounded-full border text-sm transition ${isActive ? 'bg-indigo-600 text-white border-indigo-600' : 'bg-white text-gray-600 hover:bg-gray-100'}`;
+                btn.innerText = name;
+                btn.onclick = () => { currentTask = key; renderTaskTabs(); renderDailyGrid(); };
+                container.appendChild(btn);
+            });
+        }
+
+        function renderDailyGrid() {
+            const container = document.getElementById('daily-grid');
+            container.innerHTML = '';
+            if (!currentTask) {
+                container.innerHTML = '<div class="col-span-full py-12 text-center text-gray-400 bg-gray-50 border-2 border-dashed rounded-xl">請先在上方新增作業項目</div>';
+                return;
+            }
+
+            if (!records[currentTask]) records[currentTask] = {};
+
+            students.filter(s => s.active).forEach(s => {
+                const status = records[currentTask][s.id] || 0;
+                const btn = document.createElement('button');
+                btn.className = `status-btn p-4 rounded-xl border-2 flex flex-col items-center justify-center shadow-sm ${getStatusClass(status)}`;
+                btn.innerHTML = `
+                    <span class="text-xs opacity-60 uppercase font-bold">No.${s.id}</span>
+                    <span class="text-xl font-black my-1">${s.id}</span>
+                    <span class="text-xs font-medium px-2 py-0.5 rounded-full bg-black bg-opacity-5">${getStatusText(status)}</span>
+                `;
+                btn.onclick = () => cycleStatus(s.id);
+                container.appendChild(btn);
+            });
+        }
+
+        function cycleStatus(studentId) {
+            // 已交(0) -> 缺交(1) -> 補交(2) -> 未訂正(3) -> 已交(0)
+            const current = records[currentTask][studentId] || 0;
+            const next = (current + 1) % 4;
+            records[currentTask][studentId] = next;
+            renderDailyGrid();
+        }
+
+        function getStatusText(s) { return ['已交', '缺交', '補交', '未訂正'][s]; }
+        function getStatusClass(s) {
+            switch(s) {
+                case 1: return 'bg-red-50 border-red-200 text-red-700';
+                case 2: return 'bg-blue-50 border-blue-200 text-blue-700';
+                case 3: return 'bg-orange-50 border-orange-200 text-orange-700';
+                default: return 'bg-white border-gray-200 text-gray-400 hover:border-gray-300';
+            }
+        }
+
+        // --- 統計功能 ---
+        function renderStats() {
+            const tbody = document.getElementById('stats-table-body');
+            tbody.innerHTML = '';
+            students.filter(s => s.active).forEach(s => {
+                const res = calculateScore(s.id);
+                const tr = document.createElement('tr');
+                tr.className = 'hover:bg-gray-50 transition';
+                tr.innerHTML = `
+                    <td class="p-4 border-b font-bold text-gray-700">${s.id}</td>
+                    <td class="p-4 border-b font-mono font-bold ${res.score < 90 ? 'text-red-500' : 'text-green-600'}">${res.score.toFixed(1)}</td>
+                    <td class="p-4 border-b text-red-600">${res.m}</td>
+                    <td class="p-4 border-b text-blue-600">${res.l}</td>
+                    <td class="p-4 border-b text-orange-600">${res.c}</td>
+                    <td class="p-4 border-b text-center">
+                        <button onclick="showDetails(${s.id})" class="text-blue-600 hover:underline font-medium">查看/處理</button>
+                    </td>
+                `;
+                tbody.appendChild(tr);
+            });
+        }
+
+        function calculateScore(studentId) {
+            let score = 100, m = 0, l = 0, c = 0;
+            Object.values(records).forEach(dayRecords => {
+                const s = dayRecords[studentId];
+                if (s === 1) { score -= 0.5; m++; }
+                if (s === 2) { score -= 0.1; l++; }
+                if (s === 3) { score -= 0.3; c++; }
+            });
+            return { score: Math.max(0, score), m, l, c };
+        }
+
+        // --- 彈窗處理 ---
+        function showDetails(studentId) {
+            const modal = document.getElementById('modal');
+            const content = document.getElementById('modal-content');
+            const aiBox = document.getElementById('ai-message-box');
+            
+            document.getElementById('modal-title').innerText = `座號 ${studentId} 紀錄處理`;
+            content.innerHTML = '';
+            aiBox.value = '';
+            modal.classList.replace('hidden', 'flex');
+
+            const issues = [];
+            Object.keys(records).forEach(key => {
+                const status = records[key][studentId];
+                if (status > 0) {
+                    const [date, taskName] = key.split('_');
+                    issues.push({ key, date, taskName, status });
+                }
+            });
+
+            if (issues.length === 0) {
+                content.innerHTML = '<div class="text-center py-10 text-gray-400 italic">目前沒有欠缺項目 🎉</div>';
+            } else {
+                issues.forEach(item => {
+                    const div = document.createElement('div');
+                    div.className = `p-3 rounded-lg border flex justify-between items-center cursor-pointer hover:scale-[1.02] transition ${getStatusClass(item.status)}`;
+                    div.innerHTML = `
+                        <div>
+                            <div class="text-xs opacity-70">${item.date}</div>
+                            <div class="font-bold">${item.taskName}</div>
+                            <div class="text-xs font-semibold">${getStatusText(item.status)} (扣 ${SCORING[item.status]})</div>
+                        </div>
+                        <div class="text-[10px] bg-white bg-opacity-50 px-2 py-1 rounded">點擊切換</div>
+                    `;
+                    div.onclick = () => {
+                        // 邏輯: 缺交(1) -> 缺訂正(3) -> 補交(2) -> 刪除(0)
+                        const s = records[item.key][studentId];
+                        if (s === 1) records[item.key][studentId] = 3;
+                        else if (s === 3) records[item.key][studentId] = 2;
+                        else records[item.key][studentId] = 0;
+                        showDetails(studentId);
+                    };
+                    content.appendChild(div);
+                });
+            }
+
+            document.getElementById('ai-btn').onclick = () => generateAIMessage(studentId, issues);
+        }
+
+        function generateAIMessage(id, issues) {
+            if (issues.length === 0) return showToast('沒有異常項目，無需通知');
+            
+            let msg = `家長您好，這禮拜孩子有一些作業繳交的狀況，想邀請您和老師一同關注，幫助孩子越來越好，謝謝您☺️：\n\n`;
+            
+            issues.forEach(i => {
+                msg += `• ${i.date} 【${i.taskName}】：${getStatusText(i.status)}\n`;
+            });
+            
+            msg += `\n備註：\n`;
+            msg += `目前紀錄為缺交(扣0.5)、未訂正(扣0.3)。如果孩子能順利地完成訂正或補交作業，該項紀錄只會扣 0.1 分，請孩子把握機會完成喔✅`;
+            
+            document.getElementById('ai-message-box').value = msg;
+            showToast('家長通知已生成');
+        }
+
+        function copyMessage() {
+            const box = document.getElementById('ai-message-box');
+            if(!box.value) return;
+            box.select();
+            document.execCommand('copy');
+            showToast('已複製到剪貼簿');
+        }
+
+        function closeModal() {
+            document.getElementById('modal').classList.replace('flex', 'hidden');
+            renderStats();
+        }
+
+        // 匯出
+        function exportToCSV() {
+            let csv = "座號,目前總分,缺交次數,補交次數,未訂正次數\n";
+            students.filter(s => s.active).forEach(s => {
+                const d = calculateScore(s.id);
+                csv += `${s.id},${d.score.toFixed(1)},${d.m},${d.l},${d.c}\n`;
+            });
+            const blob = new Blob(["\ufeff" + csv], { type: 'text/csv;charset=utf-8;' });
+            const url = URL.createObjectURL(blob);
+            const link = document.createElement("a");
+            link.href = url;
+            link.download = `學生成績統計_${new Date().toLocaleDateString()}.csv`;
+            link.click();
+        }
+
+        function showToast(m) {
+            const t = document.createElement('div');
+            t.className = 'fixed bottom-5 right-5 bg-gray-800 text-white px-5 py-2 rounded-full shadow-xl z-[100] animate-bounce';
+            t.innerText = m;
+            document.body.appendChild(t);
+            setTimeout(() => t.remove(), 2500);
+        }
+
+        // 初始化名單
+        generateStudentList();
+        switchTab('setup');
+    </script>
+</body>
+</html>
